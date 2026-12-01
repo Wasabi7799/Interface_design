@@ -14,6 +14,9 @@ from catalog_opencode import CATEGORIES, DISTRICTS, MAIN_CATEGORIES, MOCK_LISTIN
 from theme_opencode import PALETTES, inject_theme
 
 st.set_page_config(page_title="CL Taipei", page_icon="CL", layout="wide")
+
+# 使用模式：user（一般登入）、test（免帳密測試）、root（預留外掛）
+now_use = "user"
 # 隱藏上方 Header、選單以及底部的 Footer
 hide_streamlit_style = """
     <style>
@@ -37,8 +40,18 @@ def init():
         "user": None, "favorites": set(), "drafts": [], "created": [],
         "pending": None, "history": [], "access_token": None,
         "refresh_token": None, "api_error": None,
+        "test_feedback": [],
     }.items():
         st.session_state.setdefault(key, value)
+
+    # 測試模式啟動時直接建立測試使用者，不需要進入登入頁
+    if now_use == "test" and not st.session_state.get("user"):
+        st.session_state["user"] = {
+            "id": "test-user",
+            "email": "test@example.local",
+            "name": "測試使用者",
+            "mode": "test",
+        }
 
 def t(key, **data): return (TEXT[st.session_state["lang"]].get(key) or TEXT["zh-TW"].get(key) or "").format(**data)
 def route(**data):
@@ -918,6 +931,39 @@ def detail(ident):
             )
 
 def login():
+    # 測試模式：不顯示帳密欄位，直接建立測試使用者
+    if now_use == "test":
+        if not st.session_state.get("user") or st.session_state["user"].get("mode") != "test":
+            st.session_state["user"] = {
+                "id": "test-user",
+                "email": "test@example.local",
+                "name": "測試使用者",
+                "mode": "test",
+            }
+            st.session_state["access_token"] = None
+            st.session_state["refresh_token"] = None
+
+        pending = st.session_state.pop("pending", None)
+        if pending:
+            action, target = pending
+            if action in {"contact", "report"}:
+                st.session_state[action] = target
+            elif action == "favorite":
+                st.session_state["favorites"].add(target)
+                route(page="listing", id=target)
+            elif action == "post":
+                route(page="post")
+            elif action == "me":
+                route(page="me")
+
+        route(page="home")
+
+    # root 模式：保留給未來 Plugin 使用
+    if now_use == "root":
+        st.info("Root 模式尚未開放，之後再加入外掛登入與權限管理。")
+        return
+
+    # 一般使用者模式：使用 Django API 驗證帳號密碼
     left, middle, right = st.columns([1, 1.35, 1], gap="large")
     with middle:
         st.markdown(
@@ -926,6 +972,7 @@ def login():
             f"<p>{html.escape(t('login_subtitle'))}</p></div>",
             unsafe_allow_html=True,
         )
+
         with st.container(border=True, key="auth-box"):
             with st.form("login_form", border=False):
                 email = st.text_input(t("email"), max_chars=254)
@@ -939,34 +986,59 @@ def login():
                 submitted = st.form_submit_button(
                     t("login"), type="primary", width="stretch"
                 )
+
             if submitted:
-                if not api_enabled():
-                    st.error("服務尚未連線，請稍後再試。" if st.session_state["lang"] == "zh-TW" else "Service unavailable, please try again later.")
+                if not email.strip() or not password:
+                    st.error("請輸入 Email 與密碼。")
                     return
+                if not api_enabled():
+                    st.error("服務尚未連線，無法驗證帳號密碼。")
+                    return
+
                 result = api_request("POST", "auth/login/", payload={
-                    "email": email.strip(), "password": password,
+                    "email": email.strip(),
+                    "password": password,
                 })
-                if result is None:
+                if not isinstance(result, dict):
                     st.error(t("invalid_login"))
                     return
-                user = result.get("user", {})
-                st.session_state["access_token"] = result.get("access")
+
+                user = result.get("user") or {}
+                access = result.get("access")
+                if not isinstance(user, dict) or not access:
+                    st.error(t("invalid_login"))
+                    return
+
+                st.session_state["access_token"] = access
                 st.session_state["refresh_token"] = result.get("refresh")
                 st.session_state["user"] = {
-                    "id": user.get("id"), "email": user.get("email", email.strip()),
+                    "id": user.get("id"),
+                    "email": user.get("email") or email.strip(),
                     "name": user.get("display_name") or email.split("@")[0],
+                    "mode": "user",
                 }
-                if st.session_state["user"]:
-                    st.success(t("login_success"))
-                    pending = st.session_state.pop("pending")
-                    if pending:
-                        action, target = pending
-                        if action == "favorite":
-                            st.session_state["favorites"].add(target)
-                        if action in {"contact", "report"}:
-                            st.session_state[action] = target
+                st.success(t("login_success"))
+
+                pending = st.session_state.pop("pending", None)
+                if pending:
+                    action, target = pending
+                    if action == "favorite":
+                        result = api_request("POST", f"listings/{target}/favorite/")
+                        if result is None:
+                            st.error(t("form_error"))
+                            return
+                        st.session_state["favorites"].add(target)
                         route(page="listing", id=target)
-                    route(page="home")
+                    elif action in {"contact", "report"}:
+                        st.session_state[action] = target
+                        route(page="listing", id=target)
+                    elif action == "post":
+                        route(page="post")
+                    elif action == "me":
+                        route(page="me")
+
+                route(page="home")
+
             st.markdown(
                 f"<p class='auth-switch'>{html.escape(t('no_account'))}</p>",
                 unsafe_allow_html=True,
@@ -1252,7 +1324,6 @@ def profile():
                 st.write(notice.get("title", "")); st.caption(notice.get("body", ""))
         else: empty_state(t("empty_notifications"), "◔")
     elif section == "feedback":
-
         page_head(
             t("feedback"),
             eyebrow=t("account"),
@@ -1260,8 +1331,10 @@ def profile():
         )
 
         with st.container(border=True):
-
             with st.form("feedback_form"):
+                feedback_name = st.text_input("姓名（可使用暱稱）", max_chars=60)
+                student_id = st.text_input("學號", max_chars=20)
+                group_number = st.number_input("組別（第幾組）", min_value=1, max_value=99, value=1, step=1)
 
                 feedback_type = st.selectbox(
                     t("feedback_type"),
@@ -1293,13 +1366,8 @@ def profile():
                 )
 
                 if submitted:
-
-                    if not content.strip():
-                        st.error(t("form_error"))
-
-                    elif not api_enabled():
-                        st.error("後端 API 尚未連線。")
-
+                    if not feedback_name.strip() or not student_id.strip() or not content.strip():
+                        st.error("請填寫姓名、學號及回饋內容。")
                     else:
                         type_map = {
                             t("feedback_suggestion"): "suggestion",
@@ -1307,42 +1375,50 @@ def profile():
                             t("feedback_experience"): "experience",
                             t("feedback_other"): "other"
                         }
+                        feedback_record = {
+                            "name": feedback_name.strip(),
+                            "student_id": student_id.strip(),
+                            "group_number": int(group_number),
+                            "feedback_type": type_map[feedback_type],
+                            "rating": rating,
+                            "content": content.strip(),
+                        }
 
-                        result = api_request(
-                            "POST",
-                            "feedback/",
-                            payload={
-                                "feedback_type": type_map[feedback_type],
-                                "rating": rating,
-                                "content": content.strip()
-                            }
-                        )
-
-                        if result is not None:
+                        # 測試模式先儲存在目前 Streamlit Session，不要求登入後端。
+                        if user.get("mode") == "test":
+                            st.session_state["test_feedback"].append(feedback_record)
                             st.success(t("feedback_success"))
                             st.rerun()
-
+                        elif not api_enabled():
+                            st.error("後端 API 尚未連線。")
                         else:
-                            st.error(t("form_error"))
+                            result = api_request(
+                                "POST",
+                                "feedback/",
+                                payload=feedback_record
+                            )
+                            if result is not None:
+                                st.success(t("feedback_success"))
+                                st.rerun()
+                            else:
+                                st.error(t("form_error"))
 
-        # 顯示過去提交的回饋
-        remote = api_request("GET", "feedback/") if api_enabled() else None
+        # 顯示回饋紀錄：測試模式顯示本次 Session 的測試資料；一般模式讀取後端。
+        if user.get("mode") == "test":
+            rows = st.session_state.get("test_feedback", [])
+        else:
+            remote = api_request("GET", "feedback/") if api_enabled() else None
+            rows = api_items(remote) if remote is not None else []
 
-        if remote is not None:
-            rows = api_items(remote)
-
-            if rows:
-                for item in rows:
-                    with st.container(border=True):
-                        st.write(item.get("content", ""))
-                        st.caption(
-                            f"評分：{item.get('rating', '')} / 5"
-                        )
-                        st.caption(
-                            f"狀態：{item.get('status', 'pending')}"
-                        )
-            else:
-                empty_state(t("feedback_empty"), "✉")
+        if rows:
+            for item in rows:
+                with st.container(border=True):
+                    st.write(item.get("content", ""))
+                    st.caption(f"姓名：{item.get('name', '')}｜學號：{item.get('student_id', '')}｜第 {item.get('group_number', '')} 組")
+                    st.caption(f"評分：{item.get('rating', '')} / 10")
+                    st.caption(f"狀態：{item.get('status', '測試資料' if user.get('mode') == 'test' else 'pending')}")
+        else:
+            empty_state(t("feedback_empty"), "✉")
     elif section == "history":
         remote = api_request("GET", "history/") if api_enabled() else None
         history = api_items(remote) if remote is not None else []
