@@ -189,6 +189,18 @@ TEXT["zh-TW"].update(
         "history": "歷史紀錄",
         "empty_history": "目前沒有歷史紀錄",
         "hot_listings": "熱門貼文",
+        "feedback": "使用者回饋",
+        "feedback_type": "回饋類型",
+        "feedback_suggestion": "功能建議",
+        "feedback_bug": "錯誤回報",
+        "feedback_experience": "使用體驗",
+        "feedback_other": "其他",
+        "feedback_rating": "整體使用體驗",
+        "feedback_content": "回饋內容",
+        "feedback_hint": "請描述你的問題或建議……",
+        "feedback_submit": "送出回饋",
+        "feedback_success": "回饋已成功送出。",
+        "feedback_empty": "尚未提交任何回饋",
     }
 )
 TEXT["en"].update(
@@ -214,6 +226,18 @@ TEXT["en"].update(
         "history": "History",
         "empty_history": "No browsing history yet",
         "hot_listings": "Trending",
+        "feedback": "User Feedback",
+        "feedback_type": "Feedback Type",
+        "feedback_suggestion": "Feature Suggestion",
+        "feedback_bug": "Bug Report",
+        "feedback_experience": "User Experience",
+        "feedback_other": "Other",
+        "feedback_rating": "Overall Experience",
+        "feedback_content": "Feedback Content",
+        "feedback_hint": "Describe your problem or suggestion...",
+        "feedback_submit": "Submit Feedback",
+        "feedback_success": "Feedback submitted successfully.",
+        "feedback_empty": "No feedback submitted yet",
     }
 )
 
@@ -379,14 +403,16 @@ def empty_state(message, icon="◌"):
         f"<p>{html.escape(message)}</p></div>",
         unsafe_allow_html=True,
     )
-
+    
 def require_login(action, target):
+    
     if st.session_state["user"]:
         return True
     st.session_state["pending"] = (action, target)
     st.info(t("login_required"))
     route(page="login")
     return False
+    
 
 def favorite(listing_id, key):
     saved = listing_id in st.session_state["favorites"]
@@ -1180,7 +1206,7 @@ def profile():
                 st.session_state["refresh_token"] = None
                 route(page="home")
 
-    section_keys = ["favorites", "my_listings", "messages", "notifications", "history", "settings"]
+    section_keys = ["favorites", "my_listings", "messages", "notifications", "history", "feedback", "settings", ]
     section = st.radio(
         t("account"), section_keys, format_func=t, horizontal=True,
         label_visibility="collapsed", key="profile_section",
@@ -1225,6 +1251,98 @@ def profile():
             for notice in notices:
                 st.write(notice.get("title", "")); st.caption(notice.get("body", ""))
         else: empty_state(t("empty_notifications"), "◔")
+    elif section == "feedback":
+
+        page_head(
+            t("feedback"),
+            eyebrow=t("account"),
+            subtitle=t("feedback_content")
+        )
+
+        with st.container(border=True):
+
+            with st.form("feedback_form"):
+
+                feedback_type = st.selectbox(
+                    t("feedback_type"),
+                    [
+                        t("feedback_suggestion"),
+                        t("feedback_bug"),
+                        t("feedback_experience"),
+                        t("feedback_other")
+                    ]
+                )
+
+                rating = st.slider(
+                    t("feedback_rating"),
+                    min_value=1,
+                    max_value=10,
+                    value=10
+                )
+
+                content = st.text_area(
+                    t("feedback_content"),
+                    placeholder=t("feedback_hint"),
+                    max_chars=1000
+                )
+
+                submitted = st.form_submit_button(
+                    t("feedback_submit"),
+                    type="primary",
+                    width="stretch"
+                )
+
+                if submitted:
+
+                    if not content.strip():
+                        st.error(t("form_error"))
+
+                    elif not api_enabled():
+                        st.error("後端 API 尚未連線。")
+
+                    else:
+                        type_map = {
+                            t("feedback_suggestion"): "suggestion",
+                            t("feedback_bug"): "bug",
+                            t("feedback_experience"): "experience",
+                            t("feedback_other"): "other"
+                        }
+
+                        result = api_request(
+                            "POST",
+                            "feedback/",
+                            payload={
+                                "feedback_type": type_map[feedback_type],
+                                "rating": rating,
+                                "content": content.strip()
+                            }
+                        )
+
+                        if result is not None:
+                            st.success(t("feedback_success"))
+                            st.rerun()
+
+                        else:
+                            st.error(t("form_error"))
+
+        # 顯示過去提交的回饋
+        remote = api_request("GET", "feedback/") if api_enabled() else None
+
+        if remote is not None:
+            rows = api_items(remote)
+
+            if rows:
+                for item in rows:
+                    with st.container(border=True):
+                        st.write(item.get("content", ""))
+                        st.caption(
+                            f"評分：{item.get('rating', '')} / 5"
+                        )
+                        st.caption(
+                            f"狀態：{item.get('status', 'pending')}"
+                        )
+            else:
+                empty_state(t("feedback_empty"), "✉")
     elif section == "history":
         remote = api_request("GET", "history/") if api_enabled() else None
         history = api_items(remote) if remote is not None else []
