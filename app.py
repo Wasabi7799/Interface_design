@@ -1401,7 +1401,16 @@ def profile():
                                 st.success(t("feedback_success"))
                                 st.rerun()
                             else:
-                                st.error(t("form_error"))
+                                detail = st.session_state.get("api_error")
+                                if isinstance(detail, dict):
+                                    detail = "; ".join(
+                                        f"{k}: {v}" if k != "detail" else str(v)
+                                        for k, v in detail.items()
+                                    ) or None
+                                if detail:
+                                    st.error(f"{t('form_error')}（API: {detail}）")
+                                else:
+                                    st.error(t("form_error"))
 
         # 顯示回饋紀錄：測試模式顯示本次 Session 的測試資料；一般模式讀取後端。
         if user.get("mode") == "test":
