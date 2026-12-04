@@ -175,11 +175,5 @@ CATEGORIES = tuple(
 
 DISTRICTS = ("中正區", "大安區", "信義區", "松山區", "中山區", "士林區", "北投區")
 
-MOCK_LISTINGS = (
-    {"id": "1001", "category": "housing", "sub": "apts-housing", "title": "近捷運站採光兩房", "price": 28500, "district": "大安區", "created": "2026-10-28", "status": "active", "seller": "Taipei Home", "description": "步行五分鐘到捷運站，家具齊全，歡迎預約看屋。", "views": 86},
-    {"id": "1002", "category": "for-sale", "sub": "furniture", "title": "北歐風實木書桌", "price": 3200, "district": "中山區", "created": "2026-10-27", "status": "active", "seller": "Lin", "description": "保存良好，自取優先。", "views": 42},
-    {"id": "1003", "category": "jobs", "sub": "software-qa-dba", "title": "Python 後端工程師", "price": 65000, "district": "信義區", "created": "2026-10-26", "status": "active", "seller": "Open Studio", "description": "尋找熟悉 Python 與 PostgreSQL 的夥伴。", "views": 125},
-    {"id": "1004", "category": "services", "sub": "lessons", "title": "一對一中文與英文家教", "price": 800, "district": "士林區", "created": "2026-10-25", "status": "active", "seller": "Mia", "description": "可線上或面授，依程度安排課程。", "views": 31},
-    {"id": "1005", "category": "autos", "sub": "motorcycles-scooters", "title": "通勤速克達 125", "price": 38000, "district": "松山區", "created": "2026-10-22", "status": "sold", "seller": "Ken", "description": "定期保養，里程低。", "views": 203},
-    {"id": "1006", "category": "community", "sub": "activities", "title": "週末大安森林公園慢跑團", "price": None, "district": "大安區", "created": "2026-10-21", "status": "active", "seller": "Run Taipei", "description": "新手友善，週六早上集合。", "views": 68},
-)
+MOCK_LISTINGS = ()
+
