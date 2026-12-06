@@ -205,6 +205,17 @@ def remote_listings(**filters):
     payload = api_request("GET", "listings/", params={key: value for key, value in filters.items() if value not in (None, "")})
     return None if payload is None else [api_listing(item) for item in api_items(payload)]
 
+
+def cached_remote_listings(cache_key, **filters):
+    """Reuse the last committed listing query while filter widgets are edited."""
+    if st.session_state.get("remote_listing_cache_key") == cache_key:
+        return st.session_state.get("remote_listing_cache")
+    rows = remote_listings(**filters)
+    if rows is not None:
+        st.session_state["remote_listing_cache_key"] = cache_key
+        st.session_state["remote_listing_cache"] = rows
+    return rows
+
 def announcements():
     """Fetch announcements from the Django REST API."""
     if not api_enabled():
@@ -758,7 +769,14 @@ def listing_list(cat=None, sub=None, q=""):
     active_high = initial_high if has_high else None
     thousand_default = str(params.get("k", "")) == "1"
     order_map = {"newest": "-created_at", "low": "price", "high": "-price", "nearest": "-created_at"}
-    remote_rows = remote_listings(
+    search_version = int(st.session_state.get("listing_search_version", 0))
+    user_id = (st.session_state.get("user") or {}).get("id")
+    remote_cache_key = (
+        cat, sub, initial_q, initial_district, active_low, active_high,
+        initial_sort, user_id, search_version,
+    )
+    remote_rows = cached_remote_listings(
+        remote_cache_key,
         category=cat, sub=sub, q=initial_q, district=initial_district,
         low=active_low,
         high=active_high,
@@ -816,42 +834,42 @@ def listing_list(cat=None, sub=None, q=""):
             )
             if high_seed < low_seed:
                 high_seed = low_seed
-            with st.form(f"listing_filters_{cat}_{sub}", border=False):
-                query = st.text_input(
-                    t("keyword"), value=initial_q, max_chars=100,
-                    key=f"f_q_{cat}_{sub}"
+            query = st.text_input(
+                t("keyword"), value=initial_q, max_chars=100,
+                key=f"f_q_{cat}_{sub}"
+            )
+            low, high = st.slider(
+                t("price_range"),
+                PRICE_SLIDER_MIN,
+                max_units,
+                (low_seed, high_seed),
+                step=PRICE_SLIDER_STEP,
+                format="%dk" if thousand_state else "%d",
+                key=f"f_price_{cat}_{sub}",
+            )
+            thousand = st.checkbox(
+                t("thousand"),
+                value=thousand_default,
+                key=thousand_key,
+                help=t("thousand_hint"),
+            )
+            if thousand:
+                st.caption(
+                    f"{t('thousand_hint')} · NT${low * 1000:,} – "
+                    f"NT${high * 1000:,}"
                 )
-                low, high = st.slider(
-                    t("price_range"),
-                    PRICE_SLIDER_MIN,
-                    max_units,
-                    (low_seed, high_seed),
-                    step=PRICE_SLIDER_STEP,
-                    format="%dk" if thousand_state else "%d",
-                    key=f"f_price_{cat}_{sub}",
-                )
-                thousand = st.checkbox(
-                    t("thousand"),
-                    value=thousand_default,
-                    key=thousand_key,
-                    help=t("thousand_hint"),
-                )
-                if thousand:
-                    st.caption(
-                        f"{t('thousand_hint')} · NT${low * 1000:,} – "
-                        f"NT${high * 1000:,}"
-                    )
-                districts = st.multiselect(
-                    t("tag_filter"),
-                    DISTRICTS,
-                    default=initial_districts,
-                    key=f"f_tags_{cat}_{sub}",
-                )
-                submitted = st.form_submit_button(
-                    t("search"), type="primary", width="stretch"
-                )
+            districts = st.multiselect(
+                t("tag_filter"),
+                DISTRICTS,
+                default=initial_districts,
+                key=f"f_tags_{cat}_{sub}",
+            )
+            submitted = st.button(
+                t("search"), key="filter_submit", type="primary", width="stretch"
+            )
             if submitted:
                 st.session_state["list_limit"] = 20
+                st.session_state["listing_search_version"] = search_version + 1
                 actual_multiplier = 1000 if thousand else 1
                 low_value = int(low * actual_multiplier)
                 high_value = int(high * actual_multiplier)
@@ -868,6 +886,7 @@ def listing_list(cat=None, sub=None, q=""):
                 )
             if st.button(t("clear"), key="clear_filters", type="tertiary", width="stretch"):
                 st.session_state["list_limit"] = 20
+                st.session_state["listing_search_version"] = search_version + 1
                 route(page="list", category=cat or "", sub=sub or "")
 
     rows = remote_rows if remote_rows is not None else matches(
