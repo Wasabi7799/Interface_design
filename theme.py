@@ -366,6 +366,8 @@ a{{color:var(--primary);}}
 .foot-brand p{{color:var(--text-muted)!important;font-size:.8rem;margin:.3rem 0 0;max-width:38ch;line-height:1.6;}}
 .foot-links{{display:flex;flex-wrap:wrap;gap:.6rem 1.1rem;justify-content:flex-end;align-content:flex-start;}}
 .foot-links span{{color:var(--text-muted);font-size:.8rem;}}
+.foot-links a{{color:var(--text-muted);font-size:.8rem;text-decoration:none;}}
+.foot-links a:hover{{color:var(--primary);text-decoration:underline;}}
 .foot-meta{{grid-column:1/-1;color:var(--text-muted);font-size:.75rem;border-top:1px dashed var(--border);padding-top:1rem;margin-top:.4rem;}}
 
 /* ---------- Widgets ---------- */

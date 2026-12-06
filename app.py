@@ -17,6 +17,10 @@ import tracking as ui_tracking
 
 st.set_page_config(page_title="CL Taipei", page_icon="CL", layout="wide")
 
+ANALYTICS_EMAIL = "test@gmail.com"
+ORIGINAL_SITE_URL = "https://taipei.craigslist.org/"
+CONTACT_EMAIL = "B11317033@gemail.yuntech.edu.tw"
+
 # 使用模式：user（一般登入）、test（免帳密測試）、root（預留外掛）
 now_use = "user"
 # 隱藏上方 Header、選單以及底部的 Footer
@@ -56,6 +60,10 @@ def init():
         }
 
 def t(key, **data): return (TEXT[st.session_state["lang"]].get(key) or TEXT["zh-TW"].get(key) or "").format(**data)
+
+def can_view_analytics():
+    user = st.session_state.get("user") or {}
+    return (user.get("email") or "").strip().casefold() == ANALYTICS_EMAIL
 
 def action_guard(key: str, seconds: float = 4.0) -> bool:
     """Block repeated submit/click actions for a short window."""
@@ -432,6 +440,7 @@ def topbar():
                 route(page="search", q=query.strip()[:100])
 
 def footer():
+    contact_href = f"mailto:{html.escape(CONTACT_EMAIL, quote=True)}" if CONTACT_EMAIL else "#"
     st.markdown(
         f"""
         <footer class="site-footer">
@@ -443,10 +452,9 @@ def footer():
             </div>
           </div>
           <div class="foot-links">
-            <span>{html.escape(t("about"))}</span>
-            <span>{html.escape(t("terms"))}</span>
-            <span>{html.escape(t("privacy"))}</span>
-            <span>{html.escape(t("language"))}</span>
+            <a href="{ORIGINAL_SITE_URL}" target="_blank" rel="noopener noreferrer">原網站</a>
+            <a href="{contact_href}">聯絡我們</a>
+            <span>僅作課堂使用，非官方網站，不接受私人訂單</span>
           </div>
           <div class="foot-meta">{html.escape(t("copyright"))}</div>
         </footer>
@@ -1652,14 +1660,18 @@ def edit_page():
 def utility_bar():
     """Small nav row for the Week 10/11 pages."""
     with st.container(horizontal=True, key="utility-bar", gap="small"):
+        visible_pages = [t("feedback_page")]
+        if can_view_analytics():
+            visible_pages.append(t("analytics"))
         st.markdown(
-            f"<span class='section-meta'>{html.escape(t('feedback_page'))} · {html.escape(t('analytics'))}</span>",
+            f"<span class='section-meta'>{html.escape(' · '.join(visible_pages))}</span>",
             unsafe_allow_html=True,
         )
         if st.button(f"✍ {t('feedback_page')}", key="nav_feedback", type="tertiary"):
             route(page="feedback")
-        if st.button(f"📊 {t('analytics')}", key="nav_analytics", type="tertiary"):
-            route(page="analytics")
+        if can_view_analytics():
+            if st.button(f"📊 {t('analytics')}", key="nav_analytics", type="tertiary"):
+                route(page="analytics")
 
 
 def feedback_page():
@@ -1745,6 +1757,11 @@ def feedback_page():
 
 def analytics_page():
     import pandas as pd
+
+    if not can_view_analytics():
+        st.info("使用統計僅限 test@gmail.com 帳號查看。" if st.session_state["lang"] == "zh-TW"
+                else "Usage analytics is available only to the test@gmail.com account.")
+        return
 
     page_head(t("analytics"), eyebrow=t("analytics"), subtitle=t("analytics_sub"))
     today = date.today()
