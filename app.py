@@ -207,6 +207,37 @@ def remote_listings(**filters):
     return None if payload is None else [api_listing(item) for item in api_items(payload)]
 
 
+def registration_error_message(detail):
+    """Translate expected registration API failures into useful form feedback."""
+    if detail == "unavailable":
+        return t("register_unavailable")
+
+    if isinstance(detail, dict):
+        messages = []
+        for value in detail.values():
+            messages.extend(value if isinstance(value, list) else [value])
+        message = " ".join(str(value) for value in messages)
+    elif isinstance(detail, list):
+        message = " ".join(str(value) for value in detail)
+    else:
+        message = str(detail or "")
+
+    normalized = message.casefold()
+    if "unable to register" in normalized or "already exists" in normalized or "duplicate" in normalized:
+        return t("register_duplicate")
+    if "similar" in normalized:
+        return t("password_similar")
+    if "too common" in normalized:
+        return t("password_common")
+    if "password" in normalized and any(
+        word in normalized for word in ("short", "numeric", "letters and numbers", "at least")
+    ):
+        return t("password_rule")
+    if "429" in normalized or "throttl" in normalized or "rate limit" in normalized:
+        return t("register_throttled")
+    return t("register_error")
+
+
 def cached_remote_listings(cache_key, **filters):
     """Reuse the last committed listing query while filter widgets are edited."""
     if st.session_state.get("remote_listing_cache_key") == cache_key:
@@ -247,6 +278,12 @@ TEXT["zh-TW"].update(
         "back_home": "回到首頁",
         "login_subtitle": "登入後即可收藏、刊登與聯絡賣家。",
         "register_subtitle": "建立帳號，開始在城市佈告欄交流。",
+        "register_duplicate": "這個 Email 可能已註冊，請登入或改用其他 Email。",
+        "register_unavailable": "目前無法連線至註冊服務，請稍後再試。",
+        "register_throttled": "註冊嘗試過於頻繁，請稍後再試。",
+        "register_error": "註冊未成功，請確認 Email 格式與密碼條件後再試。",
+        "password_common": "密碼過於常見，請改用較不容易猜到的密碼。",
+        "password_similar": "密碼不可與顯示名稱或 Email 太相似。",
         "no_account": "還沒有帳號？",
         "have_account": "已經有帳號？",
         "thousand": "千",
@@ -312,6 +349,12 @@ TEXT["en"].update(
         "back_home": "Back home",
         "login_subtitle": "Log in to save listings, post, and contact sellers.",
         "register_subtitle": "Create an account to join the city board.",
+        "register_duplicate": "This email may already be registered. Log in or use another email.",
+        "register_unavailable": "The registration service is unavailable. Please try again later.",
+        "register_throttled": "Too many registration attempts. Please try again later.",
+        "register_error": "Registration failed. Check the email format and password requirements.",
+        "password_common": "That password is too common. Choose a less predictable password.",
+        "password_similar": "The password must not be too similar to your name or email.",
         "no_account": "Don't have an account?",
         "have_account": "Already have an account?",
         "thousand": "Thousands",
@@ -1169,7 +1212,6 @@ def login():
                     max_chars=128,
                     help=t("password_rule"),
                 )
-                st.checkbox(t("remember"))
                 submitted = st.form_submit_button(
                     t("login"), type="primary", width="stretch"
                 )
@@ -1295,7 +1337,9 @@ def register():
                             "display_name": name.strip(), "email": email.strip(), "password": password,
                         })
                         if result is None:
-                            st.error(t("form_error"))
+                            st.error(registration_error_message(
+                                st.session_state.get("api_error")
+                            ))
                             return
                     st.success(t("register_success"))
                     route(page="login")
