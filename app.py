@@ -20,6 +20,9 @@ st.set_page_config(page_title="CL Taipei", page_icon="CL", layout="wide")
 ANALYTICS_EMAIL = "test@gmail.com"
 ORIGINAL_SITE_URL = "https://taipei.craigslist.org/"
 CONTACT_EMAIL = "B11317033@gemail.yuntech.edu.tw"
+PRICE_SLIDER_MIN = 0
+PRICE_SLIDER_MAX = 20_000
+PRICE_SLIDER_STEP = 500
 
 # 使用模式：user（一般登入）、test（免帳密測試）、root（預留外掛）
 now_use = "user"
@@ -736,7 +739,7 @@ def listing_list(cat=None, sub=None, q=""):
             parts.append((cname(sub), {"page": "list", "category": cat, "sub": sub}))
         crumbs(*parts)
     params = st.query_params
-    max_units = 20_000
+    max_units = PRICE_SLIDER_MAX
     initial_q = q or str(params.get("q", ""))
     try:
         initial_low = int(str(params.get("low", "0")) or 0)
@@ -751,17 +754,18 @@ def listing_list(cat=None, sub=None, q=""):
     initial_sort = str(params.get("sort", "newest"))
     has_low = bool(str(params.get("low", "")))
     has_high = bool(str(params.get("high", "")))
+    active_low = initial_low if has_low else None
+    active_high = initial_high if has_high else None
     thousand_default = str(params.get("k", "")) == "1"
     order_map = {"newest": "-created_at", "low": "price", "high": "-price", "nearest": "-created_at"}
     remote_rows = remote_listings(
         category=cat, sub=sub, q=initial_q, district=initial_district,
-        low=initial_low or None,
-        high=initial_high if initial_high < 9_999_999 else None,
+        low=active_low,
+        high=active_high,
         ordering=order_map.get(initial_sort, "-created_at"),
     )
     result_count = len(remote_rows) if remote_rows is not None else len(
-        matches(cat, sub, initial_q, initial_district, initial_low or None,
-                initial_high if initial_high < 9_999_999 else None)
+        matches(cat, sub, initial_q, initial_district, active_low, active_high)
     )
 
     track_sig = (
@@ -800,42 +804,53 @@ def listing_list(cat=None, sub=None, q=""):
             thousand_key = f"f_k_{cat}_{sub}"
             thousand_state = bool(st.session_state.get(thousand_key, thousand_default))
             multiplier = 1000 if thousand_state else 1
-            low_seed = initial_low // multiplier if has_low else 1
+            low_seed = initial_low // multiplier if has_low else 0
             high_seed = initial_high // multiplier if has_high else max_units
-            low_seed = max(1, min(max_units, int(round(low_seed / 500.0)) * 500))
-            high_seed = max(1, min(max_units, int(round(high_seed / 500.0)) * 500))
+            low_seed = max(
+                PRICE_SLIDER_MIN,
+                min(max_units, int(round(low_seed / PRICE_SLIDER_STEP)) * PRICE_SLIDER_STEP),
+            )
+            high_seed = max(
+                PRICE_SLIDER_MIN,
+                min(max_units, int(round(high_seed / PRICE_SLIDER_STEP)) * PRICE_SLIDER_STEP),
+            )
             if high_seed < low_seed:
                 high_seed = low_seed
-            query = st.text_input(
-                t("keyword"), value=initial_q, max_chars=100, key=f"f_q_{cat}_{sub}"
-            )
-            low, high = st.slider(
-                t("price_range"),
-                1,
-                max_units,
-                (low_seed, high_seed),
-                step=500,
-                format="%dk" if thousand_state else "%d",
-                key=f"f_price_{cat}_{sub}",
-            )
-            thousand = st.checkbox(
-                t("thousand"),
-                value=thousand_default,
-                key=thousand_key,
-                help=t("thousand_hint"),
-            )
-            if thousand:
-                st.caption(
-                    f"{t('thousand_hint')} · NT${low * 1000:,} – "
-                    f"NT${high * 1000:,}"
+            with st.form(f"listing_filters_{cat}_{sub}", border=False):
+                query = st.text_input(
+                    t("keyword"), value=initial_q, max_chars=100,
+                    key=f"f_q_{cat}_{sub}"
                 )
-            districts = st.multiselect(
-                t("tag_filter"),
-                DISTRICTS,
-                default=initial_districts,
-                key=f"f_tags_{cat}_{sub}",
-            )
-            if st.button(t("search"), key="filter_submit", type="primary", width="stretch"):
+                low, high = st.slider(
+                    t("price_range"),
+                    PRICE_SLIDER_MIN,
+                    max_units,
+                    (low_seed, high_seed),
+                    step=PRICE_SLIDER_STEP,
+                    format="%dk" if thousand_state else "%d",
+                    key=f"f_price_{cat}_{sub}",
+                )
+                thousand = st.checkbox(
+                    t("thousand"),
+                    value=thousand_default,
+                    key=thousand_key,
+                    help=t("thousand_hint"),
+                )
+                if thousand:
+                    st.caption(
+                        f"{t('thousand_hint')} · NT${low * 1000:,} – "
+                        f"NT${high * 1000:,}"
+                    )
+                districts = st.multiselect(
+                    t("tag_filter"),
+                    DISTRICTS,
+                    default=initial_districts,
+                    key=f"f_tags_{cat}_{sub}",
+                )
+                submitted = st.form_submit_button(
+                    t("search"), type="primary", width="stretch"
+                )
+            if submitted:
                 st.session_state["list_limit"] = 20
                 actual_multiplier = 1000 if thousand else 1
                 low_value = int(low * actual_multiplier)
@@ -846,7 +861,7 @@ def listing_list(cat=None, sub=None, q=""):
                     sub=sub or "",
                     q=query.strip()[:100],
                     low=str(low_value) if low_value > 1 else "",
-                    high=str(high_value) if high < max_units else "",
+                    high=str(high_value),
                     district=",".join(districts),
                     sort=initial_sort,
                     k="1" if thousand else "",
@@ -856,8 +871,7 @@ def listing_list(cat=None, sub=None, q=""):
                 route(page="list", category=cat or "", sub=sub or "")
 
     rows = remote_rows if remote_rows is not None else matches(
-        cat, sub, initial_q, initial_district, initial_low or None,
-        initial_high if initial_high < 9_999_999 else None,
+        cat, sub, initial_q, initial_district, active_low, active_high
     )
 
     with right:
