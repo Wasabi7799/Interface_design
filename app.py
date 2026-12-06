@@ -5,13 +5,14 @@ import html
 import json
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
 from catalog import CATEGORIES, DISTRICTS, MAIN_CATEGORIES, MOCK_LISTINGS
 from theme import PALETTES, inject_theme
+import tracking as ui_tracking
 
 st.set_page_config(page_title="CL Taipei", page_icon="CL", layout="wide")
 
@@ -54,7 +55,18 @@ def init():
         }
 
 def t(key, **data): return (TEXT[st.session_state["lang"]].get(key) or TEXT["zh-TW"].get(key) or "").format(**data)
-def route(**data):
+def route(*, track_nav=True, **data):
+    if track_nav and st.session_state.get("track_session_id"):
+        ui_tracking.track(
+            "nav_click",
+            st.session_state.get("track_page") or "unknown",
+            target_id=str(data.get("id") or data.get("sub") or data.get("category") or ""),
+            data={
+                key: str(value)
+                for key, value in data.items()
+                if key in {"page", "category", "sub", "id"} and value not in (None, "")
+            },
+        )
     data = {"theme":st.session_state["theme"], "lang":st.session_state["lang"], **{k:v for k,v in data.items() if v not in (None,"")}}
     st.query_params.clear(); st.query_params.update(data); st.rerun()
 def subs(parent): return [x for x in CATEGORIES if x["parent_slug"] == parent]
@@ -214,6 +226,33 @@ TEXT["zh-TW"].update(
         "feedback_submit": "送出回饋",
         "feedback_success": "回饋已成功送出。",
         "feedback_empty": "尚未提交任何回饋",
+        "feedback_page": "使用者回饋",
+        "feedback_page_sub": "按讚、倒讚並留下意見，協助我們改善介面。",
+        "like": "按讚",
+        "dislike": "倒讚",
+        "page_rated": "你要評價哪個頁面？",
+        "your_name": "姓名（選填）",
+        "group_optional": "組別（選填）",
+        "feedback_thanks": "感謝你的回饋！",
+        "feedback_required": "請選擇評價並填寫意見。",
+        "analytics": "使用統計",
+        "analytics_sub": "依事件紀錄整理的操作次數、停留時間與回饋統計。",
+        "analytics_start": "開始日期",
+        "analytics_end": "結束日期",
+        "analytics_refresh": "重新整理",
+        "analytics_events": "事件總數",
+        "analytics_sessions": "工作階段",
+        "analytics_views": "頁面瀏覽",
+        "analytics_dwell": "平均停留（秒）",
+        "analytics_likes": "按讚數",
+        "analytics_dislikes": "倒讚數",
+        "analytics_by_page": "各頁面操作次數",
+        "analytics_dwell_by_page": "各頁面平均停留（秒）",
+        "analytics_by_type": "各功能使用次數",
+        "analytics_feedback_by_page": "各頁面按讚 / 倒讚",
+        "analytics_no_data": "此區間尚無資料，先到網站操作幾次再回來看。",
+        "analytics_error": "無法取得統計資料，請確認後端 API 已連線。",
+        "analytics_insight": "觀察與建議",
     }
 )
 TEXT["en"].update(
@@ -251,6 +290,33 @@ TEXT["en"].update(
         "feedback_submit": "Submit Feedback",
         "feedback_success": "Feedback submitted successfully.",
         "feedback_empty": "No feedback submitted yet",
+        "feedback_page": "User Feedback",
+        "feedback_page_sub": "Like or dislike a page and leave a comment to help us improve.",
+        "like": "Like",
+        "dislike": "Dislike",
+        "page_rated": "Which page are you rating?",
+        "your_name": "Name (optional)",
+        "group_optional": "Group (optional)",
+        "feedback_thanks": "Thanks for your feedback!",
+        "feedback_required": "Please choose a rating and write a comment.",
+        "analytics": "Usage Analytics",
+        "analytics_sub": "Clicks, dwell time, and feedback aggregated from recorded events.",
+        "analytics_start": "Start date",
+        "analytics_end": "End date",
+        "analytics_refresh": "Refresh",
+        "analytics_events": "Events",
+        "analytics_sessions": "Sessions",
+        "analytics_views": "Page views",
+        "analytics_dwell": "Avg dwell (s)",
+        "analytics_likes": "Likes",
+        "analytics_dislikes": "Dislikes",
+        "analytics_by_page": "Events by page",
+        "analytics_dwell_by_page": "Average dwell by page (s)",
+        "analytics_by_type": "Usage by event type",
+        "analytics_feedback_by_page": "Likes / dislikes by page",
+        "analytics_no_data": "No data in this range yet. Browse the site and come back.",
+        "analytics_error": "Could not load analytics. Check that the API is connected.",
+        "analytics_insight": "Observations",
     }
 )
 
@@ -283,7 +349,7 @@ def reroute_same():
         if key not in {"theme", "lang"}
     }
     data.setdefault("page", "home")
-    route(**data)
+    route(track_nav=False, **data)
 
 def topbar():
     with st.container(key="topbar"):
@@ -445,6 +511,12 @@ def favorite(listing_id, key):
                     st.error(t("form_error"))
                     return
             st.session_state["favorites"].symmetric_difference_update({listing_id})
+            ui_tracking.track(
+                "favorite",
+                st.session_state.get("track_page") or "unknown",
+                target_id=listing_id,
+                data={"listing_id": str(listing_id), "action": "remove" if saved else "add"},
+            )
             st.rerun()
 
 def copy_link_button(url):
@@ -663,6 +735,30 @@ def listing_list(cat=None, sub=None, q=""):
         matches(cat, sub, initial_q, initial_district, initial_low or None,
                 initial_high if initial_high < 9_999_999 else None)
     )
+
+    track_sig = (
+        f"{cat}|{sub}|{initial_q}|{initial_district}|{initial_low}|"
+        f"{initial_high}|{initial_sort}"
+    )
+    if st.session_state.get("track_filter_sig") != track_sig:
+        st.session_state["track_filter_sig"] = track_sig
+        if initial_q:
+            ui_tracking.track(
+                "search" if not (cat or sub) else "filter_change",
+                "search" if not (cat or sub) else "list",
+                data={"keyword_length": len(initial_q), "result_count": result_count},
+            )
+        if initial_district or has_low or has_high or initial_sort != "newest":
+            ui_tracking.track(
+                "filter_change", "list",
+                data={
+                    "district": initial_district,
+                    "low": initial_low if has_low else None,
+                    "high": initial_high if has_high else None,
+                    "sort": initial_sort,
+                    "result_count": result_count,
+                },
+            )
     page_head(
         heading or t("search"),
         eyebrow=alt_name(sub) if sub else (alt_name(cat) if cat else t("search_hint")),
@@ -870,6 +966,10 @@ def detail(ident):
                             }) if api_enabled() else {}
                             if result is not None:
                                 st.success(t("message_sent"))
+                                ui_tracking.track(
+                                    "message", "listing", target_id=row["id"],
+                                    data={"listing_id": str(row["id"])},
+                                )
                                 st.session_state.pop("contact")
                             else:
                                 st.error(t("form_error"))
@@ -900,6 +1000,10 @@ def detail(ident):
                         }) if api_enabled() else {}
                         if result is not None:
                             st.success(t("report_sent"))
+                            ui_tracking.track(
+                                "report", "listing", target_id=row["id"],
+                                data={"listing_id": str(row["id"]), "reason": reason_map[reason_label]},
+                            )
                             st.session_state.pop("report")
                         else:
                             st.error(t("form_error"))
@@ -1223,11 +1327,19 @@ def post_page():
                             return
                         record = api_listing(result)
                         if publish:
+                            ui_tracking.track(
+                                "post_listing", "post", target_id=record["id"],
+                                data={"category": cat, "sub": sub, "status": "active"},
+                            )
                             st.success(t("published_success"))
                             route(page="listing", id=record["id"])
                         st.success(t("draft_success"))
                     elif publish:
                         st.session_state["created"].append(record)
+                        ui_tracking.track(
+                            "post_listing", "post", target_id=record["id"],
+                            data={"category": cat, "sub": sub, "status": "active"},
+                        )
                         st.success(t("published_success"))
                         route(page="listing", id=record["id"])
                     else:
@@ -1491,6 +1603,188 @@ def edit_page():
                     st.success(t("settings_saved"))
                     route(page="me")
 
+def utility_bar():
+    """Small nav row for the Week 10/11 pages."""
+    with st.container(horizontal=True, key="utility-bar", gap="small"):
+        st.markdown(
+            f"<span class='section-meta'>{html.escape(t('feedback_page'))} · {html.escape(t('analytics'))}</span>",
+            unsafe_allow_html=True,
+        )
+        if st.button(f"✍ {t('feedback_page')}", key="nav_feedback", type="tertiary"):
+            route(page="feedback")
+        if st.button(f"📊 {t('analytics')}", key="nav_analytics", type="tertiary"):
+            route(page="analytics")
+
+
+def feedback_page():
+    page_head(
+        t("feedback_page"),
+        eyebrow=t("feedback"),
+        subtitle=t("feedback_page_sub"),
+    )
+    page_options = {
+        "home": "首頁 Home",
+        "category": "分類頁 Category",
+        "list": "列表頁 List",
+        "listing": "貼文詳情 Listing",
+        "search": "搜尋結果 Search",
+        "post": "刊登頁 Post",
+        "me": "個人中心 Profile",
+    }
+    labels = list(page_options.values())
+    default_about = {"home": 0, "category": 1, "list": 2, "listing": 3, "search": 4, "post": 5, "me": 6}
+    about_now = str(st.query_params.get("about", ""))
+    with st.container(border=True, key="page-feedback-box"):
+        with st.form("page_feedback_form", border=False):
+            about_label = st.selectbox(
+                t("page_rated"), labels, index=default_about.get(about_now, 0)
+            )
+            rating_label = st.radio(
+                t("feedback_rating"), [t("like"), t("dislike")], horizontal=True
+            )
+            comment = st.text_area(
+                t("feedback_content"), placeholder=t("feedback_hint"), max_chars=2000
+            )
+            person = st.text_input(t("your_name"), max_chars=60)
+            group = st.number_input(t("group_optional"), 1, 99, 1)
+            submitted = st.form_submit_button(
+                t("feedback_submit"), type="primary", width="stretch"
+            )
+        if submitted:
+            if not comment.strip():
+                st.error(t("feedback_required"))
+            elif not api_enabled():
+                st.error("後端 API 尚未連線。")
+            else:
+                page_id = next(
+                    key for key, label in page_options.items() if label == about_label
+                )
+                rating = "like" if rating_label == t("like") else "dislike"
+                result = api_request("POST", "page-feedback/", payload={
+                    "page_id": page_id,
+                    "rating": rating,
+                    "comment": comment.strip(),
+                    "session_id": ui_tracking.session_id(),
+                    "name": person.strip(),
+                    "group_number": int(group),
+                })
+                if result is not None:
+                    ui_tracking.track(
+                        "page_feedback", page_id, target_id=page_id,
+                        data={"rating": rating, "comment_length": len(comment.strip())},
+                    )
+                    st.success(t("feedback_thanks"))
+                else:
+                    st.error(t("form_error"))
+
+    section_head(t("analytics_feedback_by_page"), t("feedback"))
+    today = date.today()
+    summary = api_request(
+        "GET", "analytics/summary/",
+        params={"from": (today - timedelta(days=29)).isoformat(), "to": today.isoformat()},
+    ) if api_enabled() else None
+    rows = (summary or {}).get("feedback_by_page") or []
+    if rows:
+        for row in rows:
+            st.markdown(
+                f"<div class='notice'><span class='badge'>{html.escape(str(row.get('page_id')))}</span>"
+                f"<div><p class='desc-snippet'>👍 {row.get('like', 0)} · 👎 {row.get('dislike', 0)}</p></div></div>",
+                unsafe_allow_html=True,
+            )
+    else:
+        empty_state(t("analytics_no_data"), "✍")
+
+
+def analytics_page():
+    import pandas as pd
+
+    page_head(t("analytics"), eyebrow=t("analytics"), subtitle=t("analytics_sub"))
+    today = date.today()
+    controls = st.columns([1, 1, 0.8], gap="small", vertical_alignment="bottom")
+    with controls[0]:
+        start = st.date_input(t("analytics_start"), value=today - timedelta(days=13), key="analytics_from")
+    with controls[1]:
+        end = st.date_input(t("analytics_end"), value=today, key="analytics_to")
+    with controls[2]:
+        if st.button(t("analytics_refresh"), key="analytics_refresh", type="primary", width="stretch"):
+            st.rerun()
+
+    if not api_enabled():
+        st.warning(t("analytics_error"))
+        return
+    data = api_request(
+        "GET", "analytics/summary/",
+        params={"from": start.isoformat(), "to": end.isoformat()},
+    )
+    if not data:
+        st.warning(t("analytics_error"))
+        return
+
+    totals = data.get("totals") or {}
+    kpis = st.columns(6)
+    for column, key, label in zip(
+        kpis,
+        ["events", "sessions", "page_views", "avg_visible_seconds", "likes", "dislikes"],
+        ["analytics_events", "analytics_sessions", "analytics_views",
+         "analytics_dwell", "analytics_likes", "analytics_dislikes"],
+    ):
+        with column:
+            st.metric(t(label), totals.get(key, 0))
+
+    if not totals.get("events") and not totals.get("feedback"):
+        st.info(t("analytics_no_data"))
+        return
+
+    pages = data.get("pages") or []
+    if pages:
+        frame = pd.DataFrame(pages).set_index("page_id")
+        section_head(t("analytics_by_page"))
+        st.bar_chart(frame[["events"]])
+        dwell = frame[frame["duration_samples"] > 0]["avg_visible_seconds"]
+        if not dwell.empty:
+            section_head(t("analytics_dwell_by_page"))
+            st.bar_chart(dwell)
+
+    by_type = data.get("events_by_type") or []
+    if by_type:
+        frame = pd.DataFrame(by_type).set_index("event_type")
+        section_head(t("analytics_by_type"))
+        st.bar_chart(frame[["count"]])
+
+    feedback_rows = data.get("feedback_by_page") or []
+    if feedback_rows:
+        frame = pd.DataFrame(feedback_rows).set_index("page_id")[["like", "dislike"]]
+        section_head(t("analytics_feedback_by_page"))
+        st.bar_chart(frame)
+
+    insights = []
+    if pages:
+        busiest = max(pages, key=lambda row: row.get("events", 0))
+        insights.append(f"操作最多的頁面是 `{busiest['page_id']}`（{busiest['events']} 次）。")
+        measured = [row for row in pages if row.get("duration_samples")]
+        if measured:
+            longest = max(measured, key=lambda row: row.get("avg_visible_seconds", 0))
+            insights.append(
+                f"平均停留最久的是 `{longest['page_id']}`"
+                f"（{longest['avg_visible_seconds']} 秒，{longest['duration_samples']} 筆樣本）。"
+            )
+    if feedback_rows:
+        disliked = [
+            row for row in feedback_rows
+            if row.get("dislike", 0) > row.get("like", 0)
+        ]
+        if disliked:
+            worst = max(disliked, key=lambda row: row.get("dislike", 0))
+            insights.append(
+                f"`{worst['page_id']}` 的倒讚多於按讚（👍 {worst['like']} / 👎 {worst['dislike']}），"
+                "建議優先檢查該頁的資訊清楚度與操作回饋。"
+            )
+    if insights:
+        section_head(t("analytics_insight"))
+        for line in insights:
+            st.markdown(f"- {line}")
+
+
 def not_found():
     st.markdown(
         f"<div class='empty' style='margin-top:2rem'>"
@@ -1506,8 +1800,17 @@ def not_found():
 def main():
     init()
     style()
+    ui_tracking.init_tracker()
     topbar()
+    utility_bar()
     page = str(st.query_params.get("page", "home"))
+    target = str(
+        st.query_params.get("id")
+        or st.query_params.get("sub")
+        or st.query_params.get("category")
+        or ""
+    )
+    ui_tracking.page_enter(page, target)
     if page == "home":
         home()
     elif page == "category":
@@ -1532,9 +1835,15 @@ def main():
         edit_page()
     elif page == "me":
         profile()
+    elif page == "feedback":
+        feedback_page()
+    elif page == "analytics":
+        analytics_page()
     else:
         not_found()
     footer()
+    if api_enabled():
+        ui_tracking.flush(api_request)
 
 
 if __name__ == "__main__":
