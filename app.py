@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+import base64
 from datetime import date, timedelta
 
 import requests
@@ -236,6 +237,7 @@ def announcements():
 TEXT["zh-TW"].update(
     {
         "open_listing": "查看貼文",
+        "image_upload_hint": "選填，限 1 張 JPG、PNG 或 WebP，檔案不可超過 5MB。",
         "filters": "篩選條件",
         "hero_eyebrow": "台北 · 城市佈告欄",
         "hero_stat_categories": "主分類",
@@ -300,6 +302,7 @@ TEXT["zh-TW"].update(
 TEXT["en"].update(
     {
         "open_listing": "View listing",
+        "image_upload_hint": "Optional: upload one JPG, PNG, or WebP image up to 5 MB.",
         "filters": "Filters",
         "hero_eyebrow": "Taipei · City Bulletin",
         "hero_stat_categories": "main categories",
@@ -947,7 +950,16 @@ def card(row, ns="list"):
     with st.container(border=True, key=f"listing_{ns}_{row['id']}"):
         thumb, body, side = st.columns([0.75, 4.2, 1.55], gap="medium", vertical_alignment="center")
         with thumb:
-            st.markdown(f"<div class='thumb'>{html.escape(icon)}</div>", unsafe_allow_html=True)
+            cover_image = row.get("cover_image")
+            if cover_image:
+                st.markdown(
+                    f"<div class='thumb'><img class='thumb-image' "
+                    f"src='{html.escape(str(cover_image), quote=True)}' "
+                    f"alt='{html.escape(str(row['title']), quote=True)}'></div>",
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(f"<div class='thumb'>{html.escape(icon)}</div>", unsafe_allow_html=True)
         with body:
             st.markdown(
                 f"<div class='card-topline'>"
@@ -1000,9 +1012,14 @@ def detail(ident):
 
     main, aside = st.columns([2.2, 1], gap="large")
     with main:
+        cover_image = row.get("cover_image")
+        hero_media = (
+            f"<img class='detail-image' src='{html.escape(str(cover_image), quote=True)}' "
+            f"alt='{html.escape(str(row['title']), quote=True)}'>"
+            if cover_image else f"<span>{html.escape(icon)}</span>"
+        )
         st.markdown(
-            f"<div class='detail-hero'><span>{html.escape(icon)}</span>"
-            f"<small>{html.escape(t('images'))}</small></div>",
+            f"<div class='detail-hero'>{hero_media}</div>",
             unsafe_allow_html=True,
         )
         st.markdown(
@@ -1326,7 +1343,8 @@ def post_page():
                 files = st.file_uploader(
                     t("images"),
                     type=["jpg", "jpeg", "png", "webp"],
-                    accept_multiple_files=True,
+                    accept_multiple_files=False,
+                    help=t("image_upload_hint"),
                 )
                 contact_method = st.radio(
                     t("contact_method"),
@@ -1355,7 +1373,7 @@ def post_page():
                     st.error(f"{t('description')}: {t('description_hint')}")
                     has_error = True
                     
-                too_big = len(files) > 8 or any(item.size > 5 * 1024 * 1024 for item in files)
+                too_big = files is not None and files.size > 5 * 1024 * 1024
                 if too_big:
                     st.error(t("image_error"))
                     has_error = True
@@ -1382,6 +1400,10 @@ def post_page():
                         "seller": st.session_state["user"]["name"],
                         "views": 0,
                     }
+                    if files and not api_enabled():
+                        image_type = files.type or "image/jpeg"
+                        encoded_image = base64.b64encode(files.getvalue()).decode("ascii")
+                        record["cover_image"] = f"data:{image_type};base64,{encoded_image}"
                     if api_enabled():
                         payload = {
                             "category": cat, "sub": sub, "title": title.strip(),
@@ -1395,8 +1417,11 @@ def post_page():
                             payload["price"] = str(int(amount))
                         upload = None
                         if files:
-                            first = files[0]
-                            upload = {"cover_image": (first.name, first.getvalue(), first.type)}
+                            upload = {
+                                "cover_image": (
+                                    files.name, files.getvalue(), files.type or "application/octet-stream"
+                                )
+                            }
                         result = api_request("POST", "listings/", payload=payload, files=upload)
                         if result is None:
                             st.error(t("form_error"))

@@ -260,7 +260,9 @@ a{{color:var(--primary);}}
   width:78px;height:78px;display:grid;place-items:center;border-radius:18px;
   background:var(--soft);border:1px solid var(--border);font-size:1.75rem;
   transition:transform .28s cubic-bezier(.2,.7,.3,1),background .22s ease,border-color .22s ease;
+  overflow:hidden;
 }}
+.thumb-image{{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;}}
 [class*="st-key-listing"]:hover .thumb{{transform:scale(1.06) rotate(-3deg);background:var(--surface-elevated);border-color:var(--primary);}}
 .card-topline{{display:flex;align-items:center;justify-content:space-between;gap:.6rem;margin-bottom:.05rem;}}
 .views-pill{{
@@ -320,6 +322,7 @@ a{{color:var(--primary);}}
   background:radial-gradient(420px 200px at 50% 20%,var(--glow),transparent 70%),linear-gradient(140deg,var(--surface),var(--soft));
   margin-bottom:1.3rem;animation:soft-pop .5s cubic-bezier(.2,.7,.3,1) both;
 }}
+.detail-image{{width:100%;height:100%;object-fit:contain;border-radius:inherit;}}
 .detail-hero span{{font-size:4rem;line-height:1;}}
 .detail-hero small{{text-transform:uppercase;letter-spacing:.24em;font-size:.66rem;color:var(--text-muted);}}
 .block-title{{font-size:1.35rem;margin:1.6rem 0 .5rem;}}
