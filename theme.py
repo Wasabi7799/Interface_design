@@ -63,7 +63,7 @@ html,body,.stApp{{font-family:var(--font-body);}}
   color:var(--text);
 }}
 [data-testid="stMain"]{{background:transparent;}}
-header[data-testid="stHeader"],#MainMenu,footer,[data-testid="stToolbar"],[data-testid="stDecoration"]{{display:none!important;}}
+header[data-testid="stHeader"],#MainMenu,footer:not(.site-footer),[data-testid="stToolbar"],[data-testid="stDecoration"]{{display:none!important;}}
 .block-container{{max-width:1240px;padding:1.25rem 2rem 4rem;}}
 .stApp p,.stApp label,.stApp li,.stApp small{{color:var(--text);}}
 h1,h2,h3,h4,h5{{font-family:var(--font-display)!important;font-weight:600!important;letter-spacing:-.02em;color:var(--text)!important;}}

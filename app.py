@@ -31,7 +31,7 @@ hide_streamlit_style = """
     <style>
     #MainMenu {visibility: hidden;}
     header {visibility: hidden;}
-    footer {visibility: hidden;}
+    footer:not(.site-footer) {visibility: hidden;}
     </style>
 """
 
