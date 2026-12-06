@@ -5,6 +5,7 @@ import html
 import json
 import os
 import re
+import time
 from datetime import date, timedelta
 
 import requests
@@ -55,6 +56,15 @@ def init():
         }
 
 def t(key, **data): return (TEXT[st.session_state["lang"]].get(key) or TEXT["zh-TW"].get(key) or "").format(**data)
+
+def action_guard(key: str, seconds: float = 4.0) -> bool:
+    """Block repeated submit/click actions for a short window."""
+    now = time.time()
+    last = float(st.session_state.get(key, 0) or 0)
+    if now - last < seconds:
+        return False
+    st.session_state[key] = now
+    return True
 def route(*, track_nav=True, **data):
     if track_nav and st.session_state.get("track_session_id"):
         ui_tracking.track(
@@ -970,7 +980,9 @@ def detail(ident):
                         t("contact"), placeholder=t("message_hint"), max_chars=1000
                     )
                     if st.form_submit_button(t("send"), type="primary"):
-                        if message.strip():
+                        if not action_guard(f"send_message:{row['id']}"):
+                            st.info(t("processing") if "processing" in TEXT.get(st.session_state["lang"], {}) else "請求處理中，請勿重複送出。")
+                        elif message.strip():
                             result = api_request("POST", "messages/", payload={
                                 "listing_id": row["id"], "body": message.strip(),
                             }) if api_enabled() else {}
@@ -1000,23 +1012,26 @@ def detail(ident):
                     )
                     note = st.text_area(t("report_note"), max_chars=500)
                     if st.form_submit_button(t("send"), type="primary"):
-                        reason_map = {
-                            t("report_scam"): "scam", t("report_spam"): "spam",
-                            t("report_inappropriate"): "inappropriate",
-                            t("report_category"): "category", t("report_other"): "other",
-                        }
-                        result = api_request("POST", f"listings/{row['id']}/report/", payload={
-                            "reason": reason_map[reason_label], "note": note.strip(),
-                        }) if api_enabled() else {}
-                        if result is not None:
-                            st.success(t("report_sent"))
-                            ui_tracking.track(
-                                "report", "listing", target_id=row["id"],
-                                data={"listing_id": str(row["id"]), "reason": reason_map[reason_label]},
-                            )
-                            st.session_state.pop("report")
+                        if not action_guard(f"report:{row['id']}"):
+                            st.info("請求處理中，請勿重複送出。")
                         else:
-                            st.error(t("form_error"))
+                            reason_map = {
+                                t("report_scam"): "scam", t("report_spam"): "spam",
+                                t("report_inappropriate"): "inappropriate",
+                                t("report_category"): "category", t("report_other"): "other",
+                            }
+                            result = api_request("POST", f"listings/{row['id']}/report/", payload={
+                                "reason": reason_map[reason_label], "note": note.strip(),
+                            }) if api_enabled() else {}
+                            if result is not None:
+                                st.success(t("report_sent"))
+                                ui_tracking.track(
+                                    "report", "listing", target_id=row["id"],
+                                    data={"listing_id": str(row["id"]), "reason": reason_map[reason_label]},
+                                )
+                                st.session_state.pop("report")
+                            else:
+                                st.error(t("form_error"))
 
     with aside:
         with st.container(border=True, key="detail-side"):
@@ -1102,6 +1117,9 @@ def login():
                 )
 
             if submitted:
+                if not action_guard("login_submit"):
+                    st.info("請求處理中，請勿重複送出。")
+                    return
                 if not email.strip() or not password:
                     st.error("請輸入 Email 與密碼。")
                     return
@@ -1187,6 +1205,9 @@ def register():
                     t("register"), type="primary", width="stretch"
                 )
             if submitted:
+                if not action_guard("register_submit"):
+                    st.info("請求處理中，請勿重複送出。")
+                    return
                 secure = (
                     len(password) >= 8
                     and bool(re.search(r"[A-Za-z]", password))
@@ -1279,6 +1300,10 @@ def post_page():
                         t("publish"), type="primary", width="stretch"
                     )
             if draft or publish:
+                action_name = "publish_listing" if publish else "save_draft_listing"
+                if not action_guard(action_name):
+                    st.info("請求處理中，請勿重複送出。")
+                    return
                 has_error = False
                 
                 if not (4 <= len(title.strip()) <= 80):
@@ -1424,12 +1449,15 @@ def profile():
                     if st.button(t("edit"), key=f"edit_{row['id']}", width="stretch"):
                         st.session_state["edit_target"] = row; route(page="edit")
                     if st.button(t("delete"), key=f"del_{row['id']}", type="secondary", width="stretch"):
-                        result = api_request("DELETE", f"listings/{row['id']}/") if api_enabled() else {}
-                        if result is not None:
-                            if row in st.session_state["created"]: st.session_state["created"].remove(row)
-                            if row in st.session_state["drafts"]: st.session_state["drafts"].remove(row)
-                            st.rerun()
-                        else: st.error(t("form_error"))
+                        if not action_guard(f"delete_listing:{row['id']}"):
+                            st.warning("請求處理中，請勿重複點擊。")
+                        else:
+                            result = api_request("DELETE", f"listings/{row['id']}/") if api_enabled() else {}
+                            if result is not None:
+                                if row in st.session_state["created"]: st.session_state["created"].remove(row)
+                                if row in st.session_state["drafts"]: st.session_state["drafts"].remove(row)
+                                st.rerun()
+                            else: st.error(t("form_error"))
         else: empty_state(t("empty_listings"), "▤")
     elif section == "messages":
         remote = api_request("GET", "messages/") if api_enabled() else None
@@ -1488,8 +1516,10 @@ def profile():
                 )
 
                 if submitted:
-                    if not feedback_name.strip() or not student_id.strip() or not content.strip():
-                        st.error("請填寫姓名、學號及回饋內容。")
+                    if not action_guard("submit_feedback"):
+                        st.info("請求處理中，請勿重複送出。")
+                    elif not feedback_name.strip() or not student_id.strip() or not content.strip():
+                        st.error("請填寫姓名、學號與意見內容。")
                     else:
                         type_map = {
                             t("feedback_suggestion"): "suggestion",
@@ -1506,7 +1536,7 @@ def profile():
                             "content": content.strip(),
                         }
 
-                        # 測試模式先儲存在目前 Streamlit Session，不要求登入後端。
+                        # 測試模式：儲存在本次 Streamlit Session，不需寫入後端
                         if user.get("mode") == "test":
                             st.session_state["test_feedback"].append(feedback_record)
                             st.success(t("feedback_success"))
@@ -1564,13 +1594,16 @@ def profile():
                 display_name = st.text_input(t("display_name"), value=remote.get("display_name", user["name"]))
                 email_notifications = st.checkbox(t("email_notification"), value=remote.get("email_notifications", True))
                 if st.form_submit_button(t("save_preferences"), type="primary"):
-                    result = api_request("PATCH", "settings/", payload={
-                        "display_name": display_name.strip(), "email_notifications": email_notifications,
-                    }) if api_enabled() else {}
-                    if result is not None:
-                        st.session_state["user"]["name"] = display_name.strip() or user["name"]
-                        st.success(t("settings_saved"))
-                    else: st.error(t("form_error"))
+                    if not action_guard("save_preferences"):
+                        st.info("請求處理中，請勿重複送出。")
+                    else:
+                        result = api_request("PATCH", "settings/", payload={
+                            "display_name": display_name.strip(), "email_notifications": email_notifications,
+                        }) if api_enabled() else {}
+                        if result is not None:
+                            st.session_state["user"]["name"] = display_name.strip() or user["name"]
+                            st.success(t("settings_saved"))
+                        else: st.error(t("form_error"))
 
 def edit_page():
     if not require_login("me", ""):
@@ -1590,6 +1623,9 @@ def edit_page():
             
             # 送出更新
             if st.form_submit_button(t("save"), type="primary", width="stretch"):
+                if not action_guard(f"edit_listing:{row['id']}"):
+                    st.info("請求處理中，請勿重複送出。")
+                    return
                 has_error = False
                 if not (4 <= len(title.strip()) <= 80):
                     st.error(f"{t('title')}: {t('title_hint')}")
@@ -1661,7 +1697,9 @@ def feedback_page():
                 t("feedback_submit"), type="primary", width="stretch"
             )
         if submitted:
-            if not comment.strip():
+            if not action_guard("page_feedback_submit"):
+                st.info("請求處理中，請勿重複送出。")
+            elif not comment.strip():
                 st.error(t("feedback_required"))
             elif not api_enabled():
                 st.error("後端 API 尚未連線。")
