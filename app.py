@@ -158,8 +158,18 @@ def api_request(method, path, *, params=None, payload=None, files=None):
             st.session_state["api_error"] = None
             return {}
         if not response.ok:
-            detail = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
-            st.session_state["api_error"] = detail.get("detail") or detail or response.status_code
+            detail = {}
+            if response.headers.get("content-type", "").startswith("application/json"):
+                try:
+                    detail = response.json()
+                except ValueError:
+                    detail = {}
+            if isinstance(detail, dict):
+                st.session_state["api_error"] = detail.get("detail") or detail or response.status_code
+            elif isinstance(detail, list):
+                st.session_state["api_error"] = detail[0] if detail else response.status_code
+            else:
+                st.session_state["api_error"] = detail or response.status_code
             return None
         st.session_state["api_error"] = None
         return response.json()
