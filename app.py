@@ -248,6 +248,15 @@ def cached_remote_listings(cache_key, **filters):
         st.session_state["remote_listing_cache"] = rows
     return rows
 
+
+def public_listing_count():
+    if not api_enabled():
+        return len(all_listings())
+    payload = api_request("GET", "listings/", params={"page_size": 1})
+    if isinstance(payload, dict) and isinstance(payload.get("count"), int):
+        return payload["count"]
+    return None
+
 def announcements():
     """Fetch announcements from the Django REST API."""
     if not api_enabled():
@@ -269,6 +278,10 @@ TEXT["zh-TW"].update(
     {
         "open_listing": "查看貼文",
         "image_upload_hint": "選填，限 1 張 JPG、PNG 或 WebP，檔案不可超過 5MB。",
+        "listing_count_unavailable": "貼文數暫時無法取得",
+        "current_cover_image": "目前封面圖片",
+        "replace_cover_image": "更換封面圖片",
+        "remove_cover_image": "移除封面圖片",
         "filters": "篩選條件",
         "hero_eyebrow": "台北 · 城市佈告欄",
         "hero_stat_categories": "主分類",
@@ -340,6 +353,10 @@ TEXT["en"].update(
     {
         "open_listing": "View listing",
         "image_upload_hint": "Optional: upload one JPG, PNG, or WebP image up to 5 MB.",
+        "listing_count_unavailable": "Listing count is temporarily unavailable",
+        "current_cover_image": "Current cover image",
+        "replace_cover_image": "Replace cover image",
+        "remove_cover_image": "Remove cover image",
         "filters": "Filters",
         "hero_eyebrow": "Taipei · City Bulletin",
         "hero_stat_categories": "main categories",
@@ -687,6 +704,11 @@ def category_card(index, item):
 
 def home():
     total_subs = sum(len(subs(item[0])) for item in MAIN_CATEGORIES)
+    listing_count = public_listing_count()
+    listing_count_label = (
+        t("results", count=listing_count)
+        if listing_count is not None else t("listing_count_unavailable")
+    )
     st.markdown(
         f"""
         <section class="hero">
@@ -696,7 +718,7 @@ def home():
           <div class="hero-chips">
             <span class="chip"><strong>{len(MAIN_CATEGORIES)}</strong>{html.escape(t("hero_stat_categories"))}</span>
             <span class="chip"><strong>{total_subs}</strong>{html.escape(t("subcategories"))}</span>
-            <span class="chip">{html.escape(t("results", count=len(all_listings())))}</span>
+            <span class="chip">{html.escape(listing_count_label)}</span>
           </div>
         </section>
         """,
@@ -1725,11 +1747,32 @@ def edit_page():
 
     page_head(t("edit"), eyebrow=t("edit"), subtitle=t("my_listings"))
     with st.container(border=True, key="edit-form-box"):
+        current_cover = row.get("cover_image")
+        if current_cover:
+            st.markdown(
+                f"<p class='eyebrow'>{html.escape(t('current_cover_image'))}</p>"
+                f"<img class='edit-cover-image' src='{html.escape(str(current_cover), quote=True)}' "
+                f"alt='{html.escape(str(row['title']), quote=True)}'>",
+                unsafe_allow_html=True,
+            )
         with st.form("edit_form", border=False):
             title = st.text_input(t("title"), value=row["title"], max_chars=80)
             desc = st.text_area(t("description"), value=row["description"], max_chars=400)
             amount = st.number_input(t("price"), 0, 9_999_999, int(row["price"] or 0))
             negotiable = st.checkbox(t("negotiable_check"), value=row["price"] is None)
+            replacement_image = st.file_uploader(
+                t("replace_cover_image"),
+                type=["jpg", "jpeg", "png", "webp"],
+                accept_multiple_files=False,
+                key=f"edit_cover_{row['id']}",
+                help=t("image_upload_hint"),
+            )
+            remove_image = st.checkbox(
+                t("remove_cover_image"),
+                value=False,
+                disabled=not bool(current_cover) or replacement_image is not None,
+                key=f"remove_cover_{row['id']}",
+            )
             
             # 送出更新
             if st.form_submit_button(t("save"), type="primary", width="stretch"):
@@ -1743,6 +1786,9 @@ def edit_page():
                 if not (2 <= len(desc.strip()) <= 400):
                     st.error(f"{t('description')}: {t('description_hint')}")
                     has_error = True
+                if replacement_image and replacement_image.size > 5 * 1024 * 1024:
+                    st.error(t("image_error"))
+                    has_error = True
                 
                 if not has_error:
                     payload = {
@@ -1750,11 +1796,33 @@ def edit_page():
                         "price": None if negotiable else int(amount),
                         "negotiable": negotiable,
                     }
-                    result = api_request("PATCH", f"listings/{row['id']}/", payload=payload) if api_enabled() else {}
+                    upload = None
+                    if replacement_image:
+                        upload = {
+                            "cover_image": (
+                                replacement_image.name,
+                                replacement_image.getvalue(),
+                                replacement_image.type or "application/octet-stream",
+                            )
+                        }
+                    elif remove_image:
+                        payload["remove_cover_image"] = True
+                    result = api_request(
+                        "PATCH", f"listings/{row['id']}/", payload=payload, files=upload
+                    ) if api_enabled() else {}
                     if result is None:
                         st.error(t("form_error"))
                         return
-                    row.update(payload)
+                    if api_enabled():
+                        row.update(api_listing(result))
+                    else:
+                        row.update(payload)
+                        if replacement_image:
+                            image_type = replacement_image.type or "image/jpeg"
+                            encoded_image = base64.b64encode(replacement_image.getvalue()).decode("ascii")
+                            row["cover_image"] = f"data:{image_type};base64,{encoded_image}"
+                        elif remove_image:
+                            row["cover_image"] = None
                     del st.session_state["edit_target"]
                     st.success(t("settings_saved"))
                     route(page="me")

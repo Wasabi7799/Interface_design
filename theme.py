@@ -323,6 +323,7 @@ a{{color:var(--primary);}}
   margin-bottom:1.3rem;animation:soft-pop .5s cubic-bezier(.2,.7,.3,1) both;
 }}
 .detail-image{{width:100%;height:100%;object-fit:contain;border-radius:inherit;}}
+.edit-cover-image{{display:block;max-width:100%;max-height:280px;object-fit:contain;border-radius:var(--radius-md);margin:.5rem 0 1rem;}}
 .detail-hero span{{font-size:4rem;line-height:1;}}
 .detail-hero small{{text-transform:uppercase;letter-spacing:.24em;font-size:.66rem;color:var(--text-muted);}}
 .block-title{{font-size:1.35rem;margin:1.6rem 0 .5rem;}}
