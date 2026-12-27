@@ -26,7 +26,7 @@ PRICE_SLIDER_MAX = 20_000
 PRICE_SLIDER_STEP = 500
 
 # 使用模式：user（一般登入）、test（免帳密測試）、root（預留外掛）
-now_use = "user"
+now_use = "test"
 # 隱藏上方 Header、選單以及底部的 Footer
 hide_streamlit_style = """
     <style>
@@ -992,11 +992,29 @@ def listing_list(cat=None, sub=None, q=""):
         limit = st.session_state.setdefault("list_limit", 20)
 
         if not rows:
+            # 保留目前分類／子分類頁面，先顯示原本的查無貼文提示
             empty_state(t("no_results"), "⌕")
             st.caption(t("search_advice"))
+
             if st.button(t("clear"), key="clear_empty", type="secondary"):
                 st.session_state["list_limit"] = 20
                 route(page="list", category=cat or "", sub=sub or "")
+
+            # 目前分類沒有貼文時，在下方顯示全站熱門貼文
+            section_head(t("hot_listings"), "🔥")
+            hot_remote = remote_listings(ordering="-views") if api_enabled() else None
+            hot_rows = hot_remote[:3] if hot_remote is not None else sorted(
+                all_listings(),
+                key=lambda item: item.get("views", 0),
+                reverse=True,
+            )[:3]
+
+            if hot_rows:
+                for hot_row in hot_rows:
+                    card(hot_row, ns=f"hot_empty_{cat or 'all'}_{sub or 'all'}")
+            else:
+                empty_state(t("no_results"), "🔥")
+
             return
 
         for row in rows[:limit]:
