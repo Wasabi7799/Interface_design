@@ -503,6 +503,54 @@ def topbar():
                     if st.button(t("register"), key="top_register", width="stretch"):
                         route(page="register")
 
+        # 醒目的快速搜尋區：左側放大鏡圖示＋主題色直線標記
+        st.markdown(
+            """
+            <div class="quick-search-heading">
+              <span class="quick-search-mark"></span>
+              <span class="quick-search-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img">
+                  <circle cx="10.8" cy="10.8" r="6.8"></circle>
+                  <path d="m16 16 5 5"></path>
+                </svg>
+              </span>
+              <span class="quick-search-title">搜尋貼文</span>
+              <span class="quick-search-subtitle">SEARCH LISTINGS</span>
+            </div>
+            <style>
+              .quick-search-heading {
+                display:flex; align-items:center; gap:11px;
+                margin: 8px 0 10px; padding: 4px 0 4px 2px;
+              }
+              .quick-search-mark {
+                display:block; width:5px; height:30px; flex:0 0 5px;
+                border-radius:99px; background:#B7462E;
+              }
+              .quick-search-icon {
+                width:32px; height:32px; display:flex; align-items:center;
+                justify-content:center; border-radius:50%;
+                background:rgba(183,70,46,.11); color:#B7462E;
+              }
+              .quick-search-icon svg {
+                width:19px; height:19px; fill:none; stroke:currentColor;
+                stroke-width:2; stroke-linecap:round; stroke-linejoin:round;
+              }
+              .quick-search-title {
+                font-size:18px; font-weight:750; letter-spacing:.04em;
+                color:var(--text-color, inherit);
+              }
+              .quick-search-subtitle {
+                margin-left:3px; font-size:10px; letter-spacing:.13em;
+                font-weight:650; color:var(--secondary-text-color, #888);
+              }
+              @media (max-width: 640px) {
+                .quick-search-subtitle { display:none; }
+                .quick-search-heading { margin-top:6px; }
+              }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
         with st.form("quick_search", border=False):
             search_row = st.columns([7, 1.35], gap="small", vertical_alignment="center")
             with search_row[0]:
