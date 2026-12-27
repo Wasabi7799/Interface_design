@@ -1138,7 +1138,6 @@ def detail(ident):
                                 st.error(t("form_error"))
                         else:
                             st.error(t("form_error"))
-        """
         if st.session_state.get("report") == row["id"]:
             with st.container(border=True, key="report-panel"):
                 with st.form("report_form", border=False):
@@ -1174,7 +1173,6 @@ def detail(ident):
                                 st.session_state.pop("report")
                             else:
                                 st.error(t("form_error"))
-                                """
 
     with aside:
         with st.container(border=True, key="detail-side"):
@@ -1189,9 +1187,9 @@ def detail(ident):
                 if require_login("contact", row["id"]):
                     st.session_state["contact"] = row["id"]
             copy_link_button(st.context.url)
-            #if st.button(t("report"), key="report_btn", width="stretch"):
-                #if require_login("report", row["id"]):
-                    #st.session_state["report"] = row["id"]
+            if st.button(t("report"), key="report_btn", width="stretch"):
+                if require_login("report", row["id"]):
+                    st.session_state["report"] = row["id"]
             st.markdown("<div class='divider'></div>", unsafe_allow_html=True)
             initials = (row["seller"] or "CL")[:2].upper()
             st.markdown(
