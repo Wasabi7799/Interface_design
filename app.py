@@ -26,7 +26,7 @@ PRICE_SLIDER_MAX = 20_000
 PRICE_SLIDER_STEP = 500
 
 # 使用模式：user（一般登入）、test（免帳密測試）、root（預留外掛）
-now_use = "test"
+now_use = "user"
 # 隱藏上方 Header、選單以及底部的 Footer
 hide_streamlit_style = """
     <style>
